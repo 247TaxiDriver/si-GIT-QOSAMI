@@ -40,7 +40,7 @@ More ways, including .NET and prebuilt binaries with checksums, are in [docs/ins
 
 ## Docs
 
-[Install](docs/install.md), [usage](docs/usage.md), [MCP](docs/mcp.md), [MCP Registry](docs/mcp-registry.md), [Claude plugin](docs/claude-plugin.md), [releasing](docs/releasing.md), [development](docs/development.md). The index is [docs/README.md](docs/README.md).
+[Browser drum machine and one-command deployment](DRUM_MACHINE.md), [install](docs/install.md), [usage](docs/usage.md), [MCP](docs/mcp.md), [MCP Registry](docs/mcp-registry.md), [Claude plugin](docs/claude-plugin.md), [releasing](docs/releasing.md), [development](docs/development.md). The index is [docs/README.md](docs/README.md).
 
 ## Contributing
 
