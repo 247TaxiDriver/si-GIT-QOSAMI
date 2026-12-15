@@ -71,6 +71,13 @@ inbound TCP 80/443 in its firewall. If the server has an older Go than 1.22,
 upgrade Go first and rerun the command. The installer refuses to overwrite an
 existing dashboard environment file or an Nginx site with the same name.
 
+The public service uses HTTP/HTTPS on ports 80/443. Its backend binds only to
+loopback on port 8765, or picks a free unprivileged loopback port if 8765 is
+already occupied. If UFW is already enabled, the script adds allow rules for
+TCP 80/443 only. It never scans or opens every port, changes SSH rules, or
+enables a firewall that was disabled; those actions could expose unrelated
+services or lock you out.
+
 After it finishes, set the Supabase Auth **Site URL** to
 `https://your-domain.example` and add
 `https://your-domain.example/auth/callback` to the allowed redirect URLs. This

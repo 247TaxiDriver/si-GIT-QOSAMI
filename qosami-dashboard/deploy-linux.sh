@@ -74,8 +74,34 @@ valid_token() {
   [[ "$1" =~ ^[A-Za-z0-9._~+/-]+=*$ ]]
 }
 
+port_is_free() {
+  if (( $1 < 1024 || $1 > 65535 )); then
+    return 1
+  fi
+  python3 - "$1" <<'PY'
+import socket
+import sys
+
+try:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+        server.bind(("127.0.0.1", int(sys.argv[1])))
+except (OSError, ValueError):
+    raise SystemExit(1)
+PY
+}
+
+find_local_port() {
+  python3 - <<'PY'
+import socket
+
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+    server.bind(("127.0.0.1", 0))
+    print(server.getsockname()[1])
+PY
+}
+
 echo "QOSAMI Control Room — Ubuntu/Debian deployment"
-echo "This installs a private, read-only dashboard. It does not configure write access."
+echo "This installs a private dashboard; external ingress is limited to HTTP/HTTPS."
 
 domain="$(read_value 'Public dashboard domain (DNS A/AAAA must point to this server)')"
 domain="${domain,,}"
@@ -140,9 +166,14 @@ if [[ -e "$NGINX_AVAILABLE" || -L "$NGINX_AVAILABLE" ||
   fi
 fi
 
-if ! command -v go >/dev/null 2>&1; then
+if ! command -v go >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
   apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y golang-go
+  missing_packages=()
+  command -v go >/dev/null 2>&1 || missing_packages+=(golang-go)
+  command -v python3 >/dev/null 2>&1 || missing_packages+=(python3)
+  if ((${#missing_packages[@]})); then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing_packages[@]}"
+  fi
 fi
 if ! command -v go >/dev/null 2>&1; then
   echo "Go installation failed." >&2
@@ -184,6 +215,28 @@ elif ! command -v curl >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y curl
 fi
 
+dashboard_port=8765
+if [[ "$resume_nginx_site" == true ]]; then
+  configured_port="$(sed -nE 's/^[[:space:]]*proxy_pass http:\/\/127\.0\.0\.1:([0-9]+);.*/\1/p' "$NGINX_AVAILABLE" | head -n 1)"
+  proxy_count="$(grep -Ec '^[[:space:]]*proxy_pass http://127\.0\.0\.1:[0-9]+;[[:space:]]*$' "$NGINX_AVAILABLE" || true)"
+  if [[ "$proxy_count" != "1" ]]; then
+    echo "Managed Nginx site must contain exactly one loopback proxy; refusing to edit it." >&2
+    exit 1
+  fi
+  if [[ "$configured_port" =~ ^[0-9]+$ ]] && port_is_free "$configured_port"; then
+    dashboard_port="$configured_port"
+  else
+    dashboard_port="$(find_local_port)"
+    if [[ -z "$configured_port" ]]; then
+      echo "Managed Nginx site does not contain a valid local proxy port; refusing to edit it." >&2
+      exit 1
+    fi
+    sed -i -E "s#(proxy_pass http://127\.0\.0\.1:)[0-9]+;#\1${dashboard_port};#" "$NGINX_AVAILABLE"
+  fi
+elif ! port_is_free "$dashboard_port"; then
+  dashboard_port="$(find_local_port)"
+fi
+
 if ! id qosami-dashboard >/dev/null 2>&1; then
   useradd --system --user-group --no-create-home --shell /usr/sbin/nologin qosami-dashboard
 fi
@@ -210,7 +263,7 @@ server {
     }
 
     location / {
-        proxy_pass http://127.0.0.1:8765;
+        proxy_pass http://127.0.0.1:$dashboard_port;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
@@ -225,6 +278,11 @@ fi
 nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
+
+if command -v ufw >/dev/null 2>&1 && ufw status | grep -q '^Status: active'; then
+  ufw allow 80/tcp
+  ufw allow 443/tcp
+fi
 
 if ! certbot --nginx --non-interactive --agree-tos --redirect \
      --email "$owner_email" -d "$domain"; then
@@ -242,7 +300,7 @@ umask 077
   printf 'GITHUB_READ_TOKEN=%s\n' "$github_token"
   printf 'GITLAB_READ_TOKEN=%s\n' "$gitlab_token"
   printf 'GITLAB_BASE_URL=%s\n' "$gitlab_base_url"
-  printf 'LISTEN_ADDR=127.0.0.1:8765\n'
+  printf 'LISTEN_ADDR=127.0.0.1:%s\n' "$dashboard_port"
 } > "$ENV_FILE"
 chown root:root "$ENV_FILE"
 chmod 0600 "$ENV_FILE"
