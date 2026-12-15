@@ -1,0 +1,32 @@
+[Unit]
+Description=QOSAMI owner-only integration status dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=qosami-dashboard
+Group=qosami-dashboard
+WorkingDirectory=/opt/qosami-dashboard
+EnvironmentFile=/etc/qosami-dashboard.env
+ExecStart=/opt/qosami-dashboard/server
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

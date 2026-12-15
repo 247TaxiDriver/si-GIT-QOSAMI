@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#070a12">
+    <title>QOSAMI Control Room</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="QOSAMI Control Room home">
+          <span class="brand-mark" aria-hidden="true">Q</span>
+          <span>QOSAMI <span class="muted">CONTROL ROOM</span></span>
+        </a>
+        <span class="live"><span class="live-dot"></span> PRIVATE INSTANCE</span>
+      </header>
+
+      <section id="login-panel" class="panel login-panel" hidden>
+        <p class="eyebrow">OWNER ACCESS</p>
+        <h1>One private control room.</h1>
+        <p class="lede">Sign in with the owner email. A one-time link will be sent by Supabase Auth.</p>
+        <form id="login-form">
+          <label for="email">Owner email</label>
+          <div class="form-row">
+            <input id="email" name="email" type="email" autocomplete="email" required maxlength="254">
+            <button type="submit">Send sign-in link</button>
+          </div>
+        </form>
+        <p id="login-message" class="message" role="status" aria-live="polite"></p>
+      </section>
+
+      <section id="dashboard-panel" hidden>
+        <div class="welcome-row">
+          <div>
+            <p class="eyebrow">OWNER SESSION</p>
+            <h1>System overview</h1>
+            <p id="owner-email" class="muted"></p>
+          </div>
+          <div class="actions">
+            <button id="refresh-button" class="secondary" type="button">Refresh status</button>
+            <button id="logout-button" class="secondary" type="button">Sign out</button>
+          </div>
+        </div>
+
+        <div class="notice">
+          <strong>Read-only connections.</strong>
+          This release checks connectivity and account identity only. It cannot deploy, delete,
+          change permissions, or run shell commands.
+        </div>
+
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">CONNECTED PLATFORMS</p>
+            <h2>Service health</h2>
+          </div>
+          <span id="updated-at" class="muted"></span>
+        </div>
+        <div id="integrations" class="integration-grid" aria-live="polite">
+          <article class="integration-card loading-card"><p>Checking connections…</p></article>
+        </div>
+        <p id="dashboard-message" class="message" role="status" aria-live="polite"></p>
+      </section>
+
+      <footer>
+        <span>Private by default · No provider tokens are sent to the browser</span>
+        <span>Owner allowlist · Explicitly read-only</span>
+      </footer>
+    </main>
+  </body>
+</html>
