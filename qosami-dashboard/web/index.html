@@ -46,12 +46,6 @@
           </div>
         </div>
 
-        <div class="notice">
-          <strong>Read-only connections.</strong>
-          This release checks connectivity and account identity only. It cannot deploy, delete,
-          change permissions, or run shell commands.
-        </div>
-
         <div class="section-heading">
           <div>
             <p class="eyebrow">CONNECTED PLATFORMS</p>
@@ -63,11 +57,47 @@
           <article class="integration-card loading-card"><p>Checking connections…</p></article>
         </div>
         <p id="dashboard-message" class="message" role="status" aria-live="polite"></p>
+
+        <section class="issues-section" aria-labelledby="issues-heading">
+          <div class="section-heading">
+            <div>
+              <p id="github-repository-label" class="eyebrow">GITHUB REPOSITORY</p>
+              <h2 id="issues-heading">Repository issues</h2>
+            </div>
+            <div class="issue-toolbar">
+              <label class="sr-only" for="issue-state">Filter issues by state</label>
+              <select id="issue-state">
+                <option value="open">Open</option>
+                <option value="closed">Closed</option>
+                <option value="all">All</option>
+              </select>
+              <button id="issues-refresh" class="secondary" type="button">Refresh issues</button>
+            </div>
+          </div>
+          <p id="issues-message" class="message" role="status" aria-live="polite"></p>
+          <div class="issues-layout">
+            <div id="issues-list" class="issues-list" aria-live="polite">
+              <p class="muted">Sign in to load repository issues.</p>
+            </div>
+            <form id="issue-form" class="issue-form">
+              <p id="issue-form-heading" class="eyebrow">CREATE ISSUE</p>
+              <label for="issue-title">Title</label>
+              <input id="issue-title" name="title" maxlength="256" required>
+              <label for="issue-body">Description</label>
+              <textarea id="issue-body" name="body" maxlength="12000" rows="7"></textarea>
+              <div class="issue-form-actions">
+                <button id="issue-submit" type="submit">Create issue</button>
+                <button id="issue-cancel" class="secondary" type="button" hidden>Cancel edit</button>
+              </div>
+              <p class="muted">Writes are limited to creating, editing, and opening/closing issues in this repository.</p>
+            </form>
+          </div>
+        </section>
       </section>
 
       <footer>
         <span>Private by default · No provider tokens are sent to the browser</span>
-        <span>Owner allowlist · Explicitly read-only</span>
+        <span>Owner allowlist · Repository-scoped issue management</span>
       </footer>
     </main>
   </body>

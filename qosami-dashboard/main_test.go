@@ -30,6 +30,8 @@ func testApplication(t *testing.T, supabaseHandler http.HandlerFunc) (*applicati
 			ownerEmail:    ownerAddress,
 			supabaseURL:   supabaseURL,
 			supabaseAnon:  "public-test-key",
+			githubRepo:    "247TaxiDriver/si-GIT-QOSAMI",
+			githubAPIURL:  supabaseURL,
 			gitlabBaseURL: supabaseURL,
 		},
 		client:    supabase.Client(),
@@ -55,6 +57,17 @@ func TestParseBaseURLRequiresHTTPSExceptLoopback(t *testing.T) {
 	normalized, err := parseBaseURL("https://CONTROL.example.com:443/", true)
 	if err != nil || normalized.String() != "https://control.example.com" {
 		t.Fatalf("origin was not normalized: %v %v", normalized, err)
+	}
+}
+
+func TestGitHubRepositoryNameIsRestrictedToOwnerAndRepository(t *testing.T) {
+	for _, invalid := range []string{"../other", "owner/..", "owner/name/extra", "owner name/repo"} {
+		if validGitHubRepository(invalid) {
+			t.Errorf("repository name %q should be rejected", invalid)
+		}
+	}
+	if !validGitHubRepository("247TaxiDriver/si-GIT-QOSAMI") {
+		t.Fatal("configured repository name should be accepted")
 	}
 }
 
@@ -236,7 +249,7 @@ func TestIntegrationsRequiresOwnerSessionAndReturnsReadOnlyStatus(t *testing.T) 
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Mode != "read-only" || len(body.Integrations) != 3 ||
+	if body.Mode != "owner_scoped_github_issue_writes" || len(body.Integrations) != 3 ||
 		body.Integrations[2].State != "connected" {
 		t.Fatalf("unexpected integration response: %#v", body)
 	}
@@ -272,5 +285,175 @@ func TestAuthCallbackRouteServesApplicationShell(t *testing.T) {
 	}
 	if response.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("callback shell should not be cached")
+	}
+}
+
+func TestGitHubIssueListRequiresOwnerAndFiltersPullRequests(t *testing.T) {
+	app, server := testApplication(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/247TaxiDriver/si-GIT-QOSAMI/issues" ||
+			r.URL.Query().Get("state") != "open" ||
+			r.Header.Get("Authorization") != "Bearer scoped-test-token" {
+			http.Error(w, "unexpected GitHub request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+				{"number":7,"title":"Track dashboard","state":"open","html_url":"https://github.com/247TaxiDriver/si-GIT-QOSAMI/issues/7"},
+				{"number":8,"title":"A pull request","state":"open","pull_request":{"url":"https://api.github.com/pulls/8"}}
+			]`))
+	})
+	defer server.Close()
+	app.cfg.githubToken = "scoped-test-token"
+	app.sessions["owner-session"] = session{email: ownerAddress, expiresAt: time.Now().Add(time.Hour)}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/github/issues", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "owner-session"})
+	response := httptest.NewRecorder()
+	app.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("issue list status = %d: %s", response.Code, response.Body.String())
+	}
+	var result struct {
+		Repository string        `json:"repository"`
+		Issues     []githubIssue `json:"issues"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Repository != "247TaxiDriver/si-GIT-QOSAMI" || len(result.Issues) != 1 ||
+		result.Issues[0].Number != 7 {
+		t.Fatalf("unexpected issue list result: %#v", result)
+	}
+
+	unauthenticated := httptest.NewRequest(http.MethodGet, "/api/github/issues", nil)
+	unauthenticatedResponse := httptest.NewRecorder()
+	app.routes().ServeHTTP(unauthenticatedResponse, unauthenticated)
+	if unauthenticatedResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated list status = %d, want 401", unauthenticatedResponse.Code)
+	}
+}
+
+func TestGitHubIssueWritesAreOwnerOnlyAndRepositoryScoped(t *testing.T) {
+	var requests atomic.Int32
+	app, server := testApplication(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer scoped-test-token" {
+			http.Error(w, "unexpected GitHub write", http.StatusBadRequest)
+			return
+		}
+		if r.Method == http.MethodGet {
+			if r.URL.Path == "/repos/247TaxiDriver/si-GIT-QOSAMI/issues/13" {
+				_, _ = w.Write([]byte(`{"number":13,"title":"Pull request","pull_request":{"url":"https://api.github.com/pulls/13"}}`))
+				return
+			}
+			if r.URL.Path != "/repos/247TaxiDriver/si-GIT-QOSAMI/issues/12" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(`{"number":12,"title":"Close this issue","state":"open"}`))
+			return
+		}
+		requests.Add(1)
+		if r.Method != http.MethodPatch || r.URL.Path != "/repos/247TaxiDriver/si-GIT-QOSAMI/issues/12" {
+			http.Error(w, "unexpected GitHub method", http.StatusBadRequest)
+			return
+		}
+		var input map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input["state"] != "closed" {
+			http.Error(w, "unexpected issue update body", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"number":12,"title":"Close this issue","state":"closed"}`))
+	})
+	defer server.Close()
+	app.cfg.githubToken = "scoped-test-token"
+	app.sessions["owner-session"] = session{email: ownerAddress, expiresAt: time.Now().Add(time.Hour)}
+
+	request := httptest.NewRequest(http.MethodPatch, "/api/github/issues/12",
+		strings.NewReader(`{"state":"closed"}`))
+	request.Header.Set("Origin", app.cfg.origin.String())
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "owner-session"})
+	response := httptest.NewRecorder()
+	app.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"state":"closed"`) {
+		t.Fatalf("owner update failed: %d %s", response.Code, response.Body.String())
+	}
+
+	invalidOrigin := httptest.NewRequest(http.MethodPatch, "/api/github/issues/12",
+		strings.NewReader(`{"state":"open"}`))
+	invalidOrigin.Header.Set("Origin", "https://attacker.example")
+	invalidOrigin.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "owner-session"})
+	invalidResponse := httptest.NewRecorder()
+	app.routes().ServeHTTP(invalidResponse, invalidOrigin)
+	if invalidResponse.Code != http.StatusForbidden || requests.Load() != 1 {
+		t.Fatalf("invalid origin reached GitHub: status=%d requests=%d", invalidResponse.Code, requests.Load())
+	}
+
+	invalidState := httptest.NewRequest(http.MethodPatch, "/api/github/issues/12",
+		strings.NewReader(`{"state":"deleted"}`))
+	invalidState.Header.Set("Origin", app.cfg.origin.String())
+	invalidState.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "owner-session"})
+	invalidStateResponse := httptest.NewRecorder()
+	app.routes().ServeHTTP(invalidStateResponse, invalidState)
+	if invalidStateResponse.Code != http.StatusBadRequest || requests.Load() != 1 {
+		t.Fatalf("invalid issue state was not rejected locally: status=%d requests=%d",
+			invalidStateResponse.Code, requests.Load())
+	}
+
+	pullRequest := httptest.NewRequest(http.MethodPatch, "/api/github/issues/13",
+		strings.NewReader(`{"state":"closed"}`))
+	pullRequest.Header.Set("Origin", app.cfg.origin.String())
+	pullRequest.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "owner-session"})
+	pullRequestResponse := httptest.NewRecorder()
+	app.routes().ServeHTTP(pullRequestResponse, pullRequest)
+	if pullRequestResponse.Code != http.StatusBadRequest || requests.Load() != 1 {
+		t.Fatalf("pull request was not excluded from issue management: status=%d writes=%d",
+			pullRequestResponse.Code, requests.Load())
+	}
+}
+
+func TestGitHubIssueCreationValidatesOwnerInput(t *testing.T) {
+	var requests atomic.Int32
+	app, server := testApplication(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Method != http.MethodPost || r.URL.Path != "/repos/247TaxiDriver/si-GIT-QOSAMI/issues" {
+			http.Error(w, "unexpected GitHub request", http.StatusBadRequest)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer scoped-test-token" {
+			http.Error(w, "missing scoped token", http.StatusUnauthorized)
+			return
+		}
+		var input map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil ||
+			input["title"] != "New issue" || input["body"] != "Describe the change" {
+			http.Error(w, "unexpected issue body", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"number":21,"title":"New issue","state":"open"}`))
+	})
+	defer server.Close()
+	app.cfg.githubToken = "scoped-test-token"
+	app.sessions["owner-session"] = session{email: ownerAddress, expiresAt: time.Now().Add(time.Hour)}
+
+	request := httptest.NewRequest(http.MethodPost, "/api/github/issues",
+		strings.NewReader(`{"title":"   ","body":"invalid title"}`))
+	request.Header.Set("Origin", app.cfg.origin.String())
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "owner-session"})
+	response := httptest.NewRecorder()
+	app.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest || requests.Load() != 0 {
+		t.Fatalf("invalid issue input reached GitHub: status=%d requests=%d", response.Code, requests.Load())
+	}
+
+	create := httptest.NewRequest(http.MethodPost, "/api/github/issues",
+		strings.NewReader(`{"title":"New issue","body":"Describe the change"}`))
+	create.Header.Set("Origin", app.cfg.origin.String())
+	create.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "owner-session"})
+	created := httptest.NewRecorder()
+	app.routes().ServeHTTP(created, create)
+	if created.Code != http.StatusCreated || requests.Load() != 1 {
+		t.Fatalf("valid issue create failed: status=%d body=%s", created.Code, created.Body.String())
 	}
 }

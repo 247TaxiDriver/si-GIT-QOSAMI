@@ -125,9 +125,9 @@ fi
 
 github_token=""
 gitlab_token=""
-read -r -p "Configure read-only GitHub token now? [y/N] " answer
+read -r -p "Configure owner-only GitHub issue management now? [y/N] " answer
 if [[ "$answer" =~ ^[Yy]$ ]]; then
-  read -r -s -p "GitHub token (read-only identity access): " github_token
+  read -r -s -p "Fine-grained GitHub token (Metadata read + Issues read/write for this repository): " github_token
   printf '\n'
   valid_token "$github_token" || { echo "Invalid GitHub token characters." >&2; exit 1; }
 fi
@@ -297,7 +297,8 @@ umask 077
   printf 'OWNER_EMAIL=%s\n' "$owner_email"
   printf 'SUPABASE_URL=%s\n' "$supabase_url"
   printf 'SUPABASE_ANON_KEY=%s\n' "$supabase_anon"
-  printf 'GITHUB_READ_TOKEN=%s\n' "$github_token"
+  printf 'GITHUB_REPOSITORY_TOKEN=%s\n' "$github_token"
+  printf 'QOSAMI_GITHUB_REPOSITORY=247TaxiDriver/si-GIT-QOSAMI\n'
   printf 'GITLAB_READ_TOKEN=%s\n' "$gitlab_token"
   printf 'GITLAB_BASE_URL=%s\n' "$gitlab_base_url"
   printf 'LISTEN_ADDR=127.0.0.1:%s\n' "$dashboard_port"

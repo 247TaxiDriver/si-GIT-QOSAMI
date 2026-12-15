@@ -1,27 +1,25 @@
-# QOSAMI Control Room — first release
+# QOSAMI Control Room
 
-This is a self-hosted, owner-only status dashboard for GitHub, GitLab, and
-Supabase. It is a small Go service with no third-party Go dependencies. It is
-not installed or running until you deploy it on your own Ubuntu/Debian host.
+This is the self-hosted, owner-only management dashboard for
+`247TaxiDriver/si-GIT-QOSAMI`. It uses Go's standard library and runs on the
+Ubuntu/Debian server where you deploy it.
 
-## What this release does
+## What it manages
 
-- Sends a Supabase Auth one-time sign-in link and only creates a session for
-  `OWNER_EMAIL`.
-- Keeps the session ID in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie.
-  Sessions are held in memory and expire; restarting the service signs out all
-  devices.
-- Checks the authenticated GitHub and GitLab identities using read-only API
-  requests, and checks the Supabase Auth health endpoint using the public anon
-  key.
-- Reads provider tokens only from the root-owned systemd environment file.
-  Tokens are never returned to the browser or written to application logs.
-- Has no deploy, delete, permission-changing, arbitrary shell, or write-to-Git
-  endpoints. A connected account does not grant those capabilities.
+- Supabase Auth emails a one-time sign-in link. A session is created only when
+  the returned account matches `OWNER_EMAIL`.
+- The dashboard lists, creates, edits, closes, and reopens issues in the
+  configured GitHub repository. These actions are available only in the
+  authenticated owner session and do not require a separate confirmation.
+- GitHub repository access, GitLab identity, and Supabase Auth health are
+  displayed. GitLab and Supabase are currently status-only.
+- Provider tokens are kept in the root-owned systemd environment file; they
+  are never sent to the browser or written to application logs.
+- There is no arbitrary shell, port-scanning, general deployment, repository
+  content, workflow, permission, or repository-deletion API.
 
-This is an initial status dashboard, not an integration with every platform.
-Additional providers and write actions require separate, explicitly scoped
-implementation and confirmation UX.
+This is a specific API management surface, not a generic proxy to all endpoints
+of every platform.
 
 ## Configure Supabase Auth
 
@@ -29,26 +27,31 @@ implementation and confirmation UX.
    owner email.
 2. Set the Supabase **Site URL** to the dashboard origin, for example
    `https://control.example.com`.
-3. Add the exact redirect URL `https://control.example.com/auth/callback` to the
-   allowed redirect URLs.
+3. Add `https://control.example.com/auth/callback` to the allowed redirect
+   URLs.
 4. Configure email delivery in Supabase Auth. The app requests an OTP with
    `create_user=false`; it will not create accounts.
-5. Use only the project's public anon key here. Never use a `service_role`,
-   secret key, or Supabase management token.
+5. Use only the project's public anon key. Never use a `service_role`, secret
+   key, or Supabase management token.
 
 The application independently checks the returned email against
-`OWNER_EMAIL`. An authenticated email that is not on that allowlist receives no
-dashboard session.
+`OWNER_EMAIL`. Other accounts cannot receive a dashboard session.
 
-## Connect GitHub and GitLab
+## Configure provider access
 
-Create separate read-only tokens and place them in the systemd environment
-file. For GitHub, grant only the user identity/read metadata permissions needed
-for `GET /user`. For GitLab, use the `read_user` scope. The service does not
-accept tokens from the browser and does not make write requests.
+For GitHub issue management, create a **fine-grained personal access token**
+limited to `247TaxiDriver/si-GIT-QOSAMI`, with **Metadata: read-only** and
+**Issues: read and write**. Do not grant Contents, Actions, Administration, or
+organization permissions. The deployment script prompts for this token
+without echoing it and stores it in the root-only environment file.
 
-For a self-hosted GitLab, set `GITLAB_BASE_URL` to its HTTPS origin. It is
-validated at startup and cannot be changed through the web UI.
+The default repository is `247TaxiDriver/si-GIT-QOSAMI`. To intentionally use
+another repository you control, set `QOSAMI_GITHUB_REPOSITORY` in
+`/etc/qosami-dashboard.env` to its exact `owner/repository` name.
+
+For GitLab status only, use a separate token with `read_user` scope. Do not
+reuse the GitHub token. A self-hosted GitLab can be configured through
+`GITLAB_BASE_URL`.
 
 ## Install on your server
 
@@ -63,31 +66,28 @@ cd "$workdir/repo/qosami-dashboard" && sudo ./deploy-linux.sh
 ```
 
 The installer asks for a public domain, owner email, Supabase project URL and
-public anon key; provider tokens are optional and hidden while typed. It
-installs Go if missing, builds the service, configures Nginx and Certbot,
-creates a root-only credentials file, and enables the systemd service. Before
-running it, point your domain's DNS A/AAAA records to this server and allow
-inbound TCP 80/443 in its firewall. If the server has an older Go than 1.22,
-upgrade Go first and rerun the command. The installer refuses to overwrite an
-existing dashboard environment file or an Nginx site with the same name.
+public anon key; GitHub issue management and GitLab status tokens are optional
+and hidden while typed. It installs Go if needed, builds the service,
+configures Nginx and Certbot, creates a root-only credentials file, and enables
+the systemd service. Before running it, point your domain's DNS A/AAAA records
+to this server and allow inbound TCP 80/443 in its firewall. If the server has
+an older Go than 1.22, upgrade Go first and rerun the command. The installer
+refuses to overwrite an existing dashboard environment file or an unrelated
+Nginx site.
 
-The public service uses HTTP/HTTPS on ports 80/443. Its backend binds only to
+Public ingress is HTTP/HTTPS on ports 80/443. The backend binds only to
 loopback on port 8765, or picks a free unprivileged loopback port if 8765 is
-already occupied. If UFW is already enabled, the script adds allow rules for
-TCP 80/443 only. It never scans or opens every port, changes SSH rules, or
-enables a firewall that was disabled; those actions could expose unrelated
-services or lock you out.
+occupied. If UFW is already enabled, the script allows TCP 80/443 only. It
+never scans or opens every port, changes SSH rules, or enables a disabled
+firewall.
 
-After it finishes, set the Supabase Auth **Site URL** to
+After installation, set the Supabase Auth **Site URL** to
 `https://your-domain.example` and add
-`https://your-domain.example/auth/callback` to the allowed redirect URLs. This
-one Supabase dashboard step is required for email sign-in. Port 8765 remains
-bound to loopback; do not expose it directly.
+`https://your-domain.example/auth/callback` to its allowed redirect URLs.
 
-Check `/healthz` through HTTPS for a basic liveness response. The service runs
-under systemd and restarts on failure. Provider status is polled every five
-minutes in the background, and the dashboard refreshes its view while open.
-This is availability monitoring, not a guarantee of zero downtime.
+The service runs under systemd and restarts on failure. Provider status is
+polled every five minutes and the open dashboard refreshes its view
+periodically; this is not a guarantee of zero downtime.
 
 ## Local checks
 
