@@ -287,12 +287,14 @@ func (a *application) handleLogin(w http.ResponseWriter, r *http.Request) {
 	payload := map[string]any{"email": email, "create_user": false}
 	response, err := a.supabaseRequest(r.Context(), http.MethodPost, endpoint, payload)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, jsonResponse{"error": "sign_in_request_failed"})
+		log.Printf("Supabase sign-in request failed")
+		writeJSON(w, http.StatusAccepted, jsonResponse{"message": "If the address is authorized, a sign-in link will be sent."})
 		return
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		writeJSON(w, http.StatusBadGateway, jsonResponse{"error": "sign_in_request_failed"})
+		log.Printf("Supabase sign-in request returned a non-success status")
+		writeJSON(w, http.StatusAccepted, jsonResponse{"message": "If the address is authorized, a sign-in link will be sent."})
 		return
 	}
 	writeJSON(w, http.StatusAccepted, jsonResponse{"message": "If the address is authorized, a sign-in link will be sent."})

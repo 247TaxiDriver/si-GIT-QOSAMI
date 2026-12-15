@@ -52,44 +52,35 @@ validated at startup and cannot be changed through the web UI.
 
 ## Install on your server
 
-The installer must be run by you on your own Ubuntu/Debian machine; this
-session cannot access your server or keep a service running for you.
+On the Ubuntu/Debian server, run this single command as your normal sudo-enabled
+user. It clones the current `main` branch into a temporary directory, starts
+the interactive installer, then removes only that temporary checkout:
 
-1. Copy this directory to the server and ensure Go 1.22+ and systemd are
-   available.
-2. Run `sudo ./install.sh` from this directory. It builds the binary, creates
-   a locked-down service account and installs the systemd unit. It does not
-   start the service or alter Nginx.
-3. Edit `/etc/qosami-dashboard.env` with `sudoedit`. Set the public HTTPS
-   origin, Supabase URL and anon key, owner email, and optional read-only
-   provider tokens. Keep this file root-owned with mode `0600`.
-4. Configure your existing Nginx HTTPS virtual host to proxy the dashboard
-   origin to `http://127.0.0.1:8765`. Preserve the original `Host` header and
-   set `X-Real-IP` from Nginx's `$remote_addr` (do not pass a client-supplied
-   value). Keep your existing TLS configuration and add HSTS at the TLS
-   virtual host.
-5. Add the exact Supabase redirect URL from the first section, then run:
-
-   ```sh
-   sudo systemctl enable --now qosami-dashboard
-   sudo systemctl status qosami-dashboard
-   ```
-
-The service listens only on loopback. Do not expose port `8765` directly to the
-internet. Check `/healthz` through the HTTPS reverse proxy for a basic liveness
-response; it reveals no configuration or provider details.
-
-Example location block for an existing TLS virtual host:
-
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:8765;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-Proto https;
-}
+```sh
+workdir="$(mktemp -d)" && trap 'rm -rf -- "$workdir"' EXIT && \
+git clone --depth 1 https://github.com/247TaxiDriver/si-GIT-QOSAMI.git "$workdir/repo" && \
+cd "$workdir/repo/qosami-dashboard" && sudo ./deploy-linux.sh
 ```
+
+The installer asks for a public domain, owner email, Supabase project URL and
+public anon key; provider tokens are optional and hidden while typed. It
+installs Go if missing, builds the service, configures Nginx and Certbot,
+creates a root-only credentials file, and enables the systemd service. Before
+running it, point your domain's DNS A/AAAA records to this server and allow
+inbound TCP 80/443 in its firewall. If the server has an older Go than 1.22,
+upgrade Go first and rerun the command. The installer refuses to overwrite an
+existing dashboard environment file or an Nginx site with the same name.
+
+After it finishes, set the Supabase Auth **Site URL** to
+`https://your-domain.example` and add
+`https://your-domain.example/auth/callback` to the allowed redirect URLs. This
+one Supabase dashboard step is required for email sign-in. Port 8765 remains
+bound to loopback; do not expose it directly.
+
+Check `/healthz` through HTTPS for a basic liveness response. The service runs
+under systemd and restarts on failure. Provider status is polled every five
+minutes in the background, and the dashboard refreshes its view while open.
+This is availability monitoring, not a guarantee of zero downtime.
 
 ## Local checks
 

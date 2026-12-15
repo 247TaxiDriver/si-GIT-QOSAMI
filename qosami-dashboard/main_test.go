@@ -186,6 +186,23 @@ func TestLoginUsesAllowlistAndRateLimitsRequests(t *testing.T) {
 	}
 }
 
+func TestLoginResponseDoesNotRevealSupabaseDeliveryErrors(t *testing.T) {
+	app, supabase := testApplication(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "provider-specific details", http.StatusServiceUnavailable)
+	})
+	defer supabase.Close()
+	request := httptest.NewRequest(http.MethodPost, "/api/login",
+		strings.NewReader(`{"email":"`+ownerAddress+`"}`))
+	request.Header.Set("Origin", app.cfg.origin.String())
+	response := httptest.NewRecorder()
+	app.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusAccepted ||
+		!strings.Contains(response.Body.String(), "If the address is authorized") ||
+		strings.Contains(response.Body.String(), "provider-specific") {
+		t.Fatalf("delivery failure exposed account/provider status: %d %s", response.Code, response.Body.String())
+	}
+}
+
 func TestIntegrationsRequiresOwnerSessionAndReturnsReadOnlyStatus(t *testing.T) {
 	app, supabase := testApplication(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/auth/v1/health" {
